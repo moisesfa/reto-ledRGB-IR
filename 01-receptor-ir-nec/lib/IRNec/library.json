@@ -1,0 +1,8 @@
+{
+  "name": "IRNec",
+  "version": "1.0.0",
+  "description": "Librería modular para recepción y decodificación de señales infrarrojas NEC mediante el periférico hardware RMT de ESP32-S3 (basado en la documentación oficial de M5StickS3).",
+  "keywords": ["ir", "nec", "rmt", "esp32-s3", "m5sticks3"],
+  "frameworks": ["arduino", "espidf"],
+  "platforms": ["espressif32"]
+}
