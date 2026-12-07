@@ -1,6 +1,8 @@
 # 02 - Mando Web IR RGB (`02-mando-web-rgb`)
 
-**Fase 2 (v1):** mando virtual por WiFi para la bombilla RGB, usando los **21 códigos NEC ya verificados** en el proyecto `01-receptor-ir-nec` (mando **Magic Lighting**: On/Auto/Off, velocidades, efectos, brillo y colores). El M5StickS3 crea su propia red **`StickS3-RGB`** y sirve una interfaz web con la misma disposición del mando físico (3 columnas × 7 filas). Al pulsar una tecla, emite la trama NEC por el emisor IR (`GPIO 46` interno o un LED externo por Grove) con portadora de **38 kHz**, y si mantienes la tecla pulsada repite el envío como un mando real.
+**Fase 2 (v1):** mando virtual por WiFi para la bombilla RGB, usando los **21 códigos NEC ya verificados** en el proyecto `01-receptor-ir-nec` (mando real **Practical Series II**: On/Off, ahorro de energía, modos Flash/Suave, temporizadores, Dim±, colores y modo de iluminación). El M5StickS3 crea su propia red **`StickS3-RGB`** y sirve una interfaz web con la misma disposición del mando físico (3 columnas × 7 filas). Al pulsar una tecla, emite la trama NEC por el emisor IR (`GPIO 46` interno o un LED externo por Grove) con portadora de **38 kHz**, y si mantienes la tecla pulsada repite el envío como un mando real.
+
+**Fase 3:** control local **sin móvil** con los botones físicos: `BtnA` hace toggle On/Off de un toque y `BtnB` abre un **selector en pantalla** de las 21 funciones (ver "Control local" más abajo).
 
 > **Nota de alcance:** el mando de la bombilla es **fijo** (siempre el mismo), así que la tabla de 21 códigos no se reasigna ni se clona: no hay aprendizaje ni NVS para los códigos.
 
@@ -14,9 +16,10 @@
 ├── README.md
 ├── include/
 │   ├── config.h          # Pines, SoftAP, tiempos NEC y constantes de la app
-│   ├── ir_codes.h        # Tabla fija de los 21 botones (id, nombre, color, addr, cmd)
+│   ├── ir_codes.h        # Tabla fija de los 21 botones + orden del selector (Fase 3)
 │   ├── ir_manager.h      # Motor IR: envío de botones y último envío
-│   ├── ui_display.h      # Estado en la pantalla LCD 240x135
+│   ├── local_control.h   # Fase 3: control local con BtnA/BtnB (toggle + selector)
+│   ├── ui_display.h      # Pantalla LCD 240x135: vista de estado + vista selector
 │   ├── web_portal.h      # SoftAP + DNS cautivo + API REST
 │   └── web_ui.h          # HTML/CSS/JS del mando (servido desde flash)
 ├── lib/
@@ -24,11 +27,12 @@
 │       ├── library.json
 │       └── src/
 │           ├── NecDecode.*      # Decodificador NEC (reutilizado de la Fase 1)
-│           ├── NecReceiver.*    # RMT RX GPIO 42 (diagnóstico: loopback, listen; inspector en Fase 3)
+│           ├── NecReceiver.*    # RMT RX GPIO 42 (solo diagnóstico: loopback, listen)
 │           └── NecTransmitter.* # RMT TX (G46 interno o G9 Grove) con portadora 38 kHz
 └── src/
     ├── main.cpp
     ├── ir_manager.cpp
+    ├── local_control.cpp
     ├── ui_display.cpp
     └── web_portal.cpp
 ```
@@ -54,7 +58,7 @@ Navegador  --POST /api/send id=N-->  WebPortal
 
 1. **`M5.Power.setExtOutput(true)`** tras `M5.begin()`: alimenta el LED IR y el receptor (`EXT_5V`); se registra su resultado en el arranque (`[PWR] EXT_5V (IR): ON`).
 2. **`GPIO 46` forzado a LOW** tras `M5.begin()`: M5Unified lo deja en alto en ESP32-S3 y el LED IR quedaría encendido permanentemente.
-3. **`M5.Speaker.end()`**: evita el ruido del amplificador `AW8737` (crítico para el RX del diagnóstico y la Fase 3).
+3. **`M5.Speaker.end()`**: evita el ruido del amplificador `AW8737` (crítico para el RX del diagnóstico `loopback`/`listen`).
 4. **RMT TX** con resolución de `1 µs/tick`, portadora de `38 kHz` y ciclo de trabajo del `50 %` por defecto (`duty_cycle = 0.50f`, ajustable en caliente 10–85 %).
 5. **Sin alimentación externa de 5 V** por Grove/Hat2 mientras `EXT_5V` está activo (usar solo USB-C o `5V_IN`).
 
@@ -80,6 +84,24 @@ Navegador  --POST /api/send id=N-->  WebPortal
 3. Apunta el M5StickS3 hacia la bombilla y pulsa las teclas.
 
 La pantalla LCD muestra el estado del AP, la IP, la batería, los clientes conectados y el último botón enviado con su comando NEC.
+
+### Control local con los botones (Fase 3)
+
+Funciona **sin móvil y sin WiFi**: la bombilla se controla con los dos botones físicos del StickS3.
+
+| Vista | Gesto | Acción |
+| :--- | :--- | :--- |
+| Estado | `BtnA` corto | **Toggle On/Off** de un solo toque |
+| Estado | `BtnB` corto | Abre el **selector** (en el último ítem usado) |
+| Selector | `BtnA` corto | Ejecuta el ítem: envía por IR o vuelve a la vista de estado |
+| Selector | `BtnB` corto | Ítem siguiente |
+| Selector | `BtnB` mantenido | Auto-avance rápido por la lista |
+
+El selector recorre las funciones **agrupadas por uso**: Encendido (On, Off, Ahorro) → Modos (Flash, Suave, Blanco) → Brillo (Dim+, Dim−) → Temporizadores (24H, 1H) → Colores (R, G, B y los 8 presets) → `‹ Volver a estado`.
+
+> **El toggle On/Off es "a ciegas":** el receptor IR no se usa (la bombilla no responde), así que el StickS3 se fía de la última orden que él mismo envió. Si antes usaste el mando físico o la web, el primer toque de `BtnA` puede no cambiar nada; con un segundo toque se sincroniza. Los envíos de On/Off desde el selector también actualizan ese estado.
+
+> **Nota:** `NecReceiver` ya no se usa en la Fase 3 (quedó descartado el inspector IR en pantalla); sigue disponible como diagnóstico por Monitor Serie (`loopback`, `listen`).
 
 > **Importante — dónde apuntar:** el emisor IR del StickS3 está en el **borde superior** (el extremo opuesto al USB-C, junto al conector HAT2), no en la pantalla. Para controlar la bombilla, apunta ese borde directamente hacia ella, a 20–50 cm y sin obstáculos. La pantalla puede mirar hacia ti o hacia arriba.
 
@@ -169,19 +191,19 @@ Respuesta de `/api/send`:
 
 ## Tabla de botones implementada
 
-Los 21 códigos capturados corresponden al mando **Magic Lighting** de 21 teclas (NEC estándar, `address = 0x00`). Antes se mostraban etiquetas genéricas (CH-, Vol-…); ahora la web usa las funciones reales:
+Los 21 códigos capturados corresponden al mando real de la bombilla (**Practical Series II**, NEC estándar, `address = 0x00`), posición por posición. Las etiquetas iniciales (On/Auto/Off, Speed±, Effect±, Bright±, LightYellow…) venían del mapa genérico del mando "Magic Lighting"; se corrigieron con la función real de cada tecla:
 
 | id | Tecla | Cmd | id | Tecla | Cmd | id | Tecla | Cmd |
 | :---: | :--- | :---: | :---: | :--- | :---: | :---: | :--- | :---: |
-| 1 | On | `0x45` | 8 | Effect− | `0x15` | 15 | Yellow | `0x5E` |
-| 2 | Auto | `0x46` | 9 | Bright− | `0x09` | 16 | Orange | `0x08` |
-| 3 | Off | `0x47` | 10 | Red | `0x16` | 17 | GhostWhite | `0x1C` |
-| 4 | Speed+ | `0x44` | 11 | Green | `0x19` | 18 | SkyBlue | `0x5A` |
-| 5 | Effect+ | `0x40` | 12 | Blue | `0x0D` | 19 | Pink | `0x42` |
-| 6 | Bright+ | `0x43` | 13 | LightYellow | `0x0C` | 20 | LightGreen | `0x52` |
-| 7 | Speed− | `0x07` | 14 | Moccasin | `0x18` | 21 | FloralWhite | `0x4A` |
+| 1 | On | `0x45` | 8 | Dim+ | `0x15` | 15 | Azul | `0x5E` |
+| 2 | Ahorro | `0x46` | 9 | Dim− | `0x09` | 16 | Granate | `0x08` |
+| 3 | Off | `0x47` | 10 | R | `0x16` | 17 | Naranja | `0x1C` |
+| 4 | Flash | `0x44` | 11 | G | `0x19` | 18 | Cielo | `0x5A` |
+| 5 | Timer24H | `0x40` | 12 | B | `0x0D` | 19 | Violeta | `0x42` |
+| 6 | Timer1H | `0x43` | 13 | Rojo | `0x0C` | 20 | Lima | `0x52` |
+| 7 | Suave | `0x07` | 14 | Verde | `0x18` | 21 | Blanco | `0x4A` |
 
-Todos usan `address = 0x0000` (NEC estándar). Los colores de la interfaz son los de cada función y se editan en `include/ir_codes.h`.
+Todos usan `address = 0x0000` (NEC estándar). Los colores de la interfaz son los de cada tecla del mando físico y se editan en `include/ir_codes.h`.
 
 ---
 
@@ -220,7 +242,7 @@ Conectado a la WiFi `StickS3-RGB` y abriendo `192.168.4.1`, **las 21 teclas del 
 
 ## Siguientes fases
 
-- **Fase 3 — Interfaz local:** pantalla LCD con estado e inspector IR; `BtnA` envía On/Off/colores sin móvil y `BtnB` conmuta vistas.
+- **Fase 3 — Control local (implementado, pendiente de validar en hardware):** toggle On/Off con `BtnA` y selector en pantalla de las 21 funciones con `BtnA`/`BtnB` (ver "Control local"). El inspector IR en pantalla quedó descartado.
 - **Fase 4 — Ampliaciones (opcionales):** escenas, renombrar teclas/colores desde la web, inspector IR en la web y persistencia en NVS de los ajustes de alcance (`duty`, `repeats`, `txpin`).
 - **Fase 5 — Pruebas finales con la bombilla y documentación.**
 

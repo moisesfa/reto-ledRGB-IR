@@ -33,6 +33,8 @@ Objetivo: Evaluar la recepción infrarroja en `GPIO 42` usando el periférico RM
   - Mando de la bombilla (Magic Lighting) de 21 teclas capturado a `> 30 cm`: 19 de 21 teclas verificadas, `Address = 0x00` (NEC estándar, se muestra como `0xFF00` LSB / `0x00FF` MSB).
   - Faltan por capturar `1` (`0x0C`) y `200+` (`0x0D`).
 
+> **Nota:** las etiquetas funcionales usadas al principio (On/Auto/Off, Speed±/Effect±/Bright±, LightYellow…) provenían del mapa genérico del mando "Magic Lighting". El mando real de la bombilla es un **"Practical Series II"** con otras funciones; los códigos NEC capturados siguen siendo válidos y las etiquetas se corrigieron en el **Paso 2.10**.
+
 ---
 
 ## Fase 1.5: Robustez de Recepción (`01-receptor-ir-nec`) ✅
@@ -72,7 +74,7 @@ Objetivo: Primera versión funcional del proyecto: un **mando virtual por WiFi**
   - Definir el Punto de Acceso WiFi (`SSID = "StickS3-RGB"`, IP `192.168.4.1`) y las constantes de tiempos NEC.
 - [x] **Paso 2.2 — Tabla de Botones (`include/ir_codes.h`)**
   - Definir `struct IRButton` con: `id` (1..21), `name`, `colorHex`, `address` (`uint16_t`), `command` (`uint8_t`).
-  - Cargar los 21 códigos reales del mando (Magic Lighting, `address = 0x00`) como **tabla fija en flash** (permanente: el mando es siempre el mismo), con las funciones reales: On/Auto/Off, Speed/Effect/Bright ±, Red/Green/Blue y colores.
+  - Cargar los 21 códigos reales del mando (`address = 0x00`) como **tabla fija en flash** (permanente: el mando es siempre el mismo), con las funciones del mando físico (etiquetas corregidas después en el Paso 2.10: el mando real es un "Practical Series II").
 - [x] **Paso 2.3 — Emisor IR con RMT TX (`lib/IRNec`: `NecTransmitter`)**
   - Configurar canal `rmt_tx` en `GPIO 46` con portadora de 38 kHz y `duty_cycle` como fracción 0–1 (verificado en hardware que `33.0` provoca el assert `rmt_ll_tx_set_carrier_high_low_ticks`; el valor por defecto es `0.50`).
   - Implementar `NECRaw(address, command)` → 32 bits + marca de parada, en símbolos RMT.
@@ -100,16 +102,28 @@ Objetivo: Primera versión funcional del proyecto: un **mando virtual por WiFi**
   - `txpin int` (GPIO 46, por defecto), `txpin grove` (G9, LED a masa) y `txpin groveh` (G9, disparo alto).
   - Permite conectar un LED 940 nm externo para igualar el alcance del mando físico; documentado en `02-mando-web-rgb/README.md`.
 
+- [x] **Paso 2.10 — Corrección del mapeo: mando real "Practical Series II"**
+  - Las etiquetas iniciales (On/Auto/Off, Speed±/Effect±/Bright±, LightYellow, Moccasin…) venían del mapa genérico del "Magic Lighting". El mando real de la bombilla es un **Practical Series II**: On/Ahorro/Off, Flash (C), Timer 24H, Timer 1H, Suave (S), Dim+/Dim−, R/G/B, 8 colores predefinidos y modo de iluminación (Blanco).
+  - Actualizados `name` y `colorHex` en `include/ir_codes.h`; los comandos NEC capturados en la Fase 1 no cambian. La web refleja los cambios sola (renderiza desde `/api/buttons`).
+  - Mapeo completo actualizado en `docs/PLAN_DE_PROYECTO.md` (§4).
+
 ---
 
-## Fase 3: Interfaz Local en el M5StickS3 (`02-mando-web-rgb`)
-Objetivo: Controlar y diagnosticar la bombilla desde la pantalla `135x240` y los botones `BtnA` y `BtnB`, sin depender del móvil.
+## Fase 3: Control Local con los Botones Físicos (`02-mando-web-rgb`)
+Objetivo: controlar la bombilla **sin el móvil**, usando la pantalla `135x240` y los botones `BtnA`/`BtnB` como **transmisor IR**. La vista de estado se conserva sin cambios y se añade una vista de **selector** de las 21 funciones del mando. El inspector IR en pantalla quedó **descartado** (el RX solo se usa como diagnóstico por Serial: `loopback`/`listen`); puede revisarse como opcional en la Fase 4.
 
-- [ ] **Paso 3.1 — Interfaz Gráfica (`ui_display.cpp`)**
-  - Mostrar estado del WiFi (`StickS3-RGB`), IP (`192.168.4.1`), batería, último botón/color enviado y vista de **inspector de códigos IR** (RX con `NecReceiver` para diagnóstico).
-- [ ] **Paso 3.2 — Botones Físicos (`BtnA` y `BtnB`)**
-  - `BtnA (G11)`: Enviar secuencia rápida de encendido/colores a la bombilla sin usar el móvil.
-  - `BtnB (G12)`: Conmutar entre vista de estado e inspector de códigos IR.
+- [x] **Paso 3.0 — Corrección previa del mapeo (`include/ir_codes.h`)**
+  - Etiquetas y colores del mando real "Practical Series II" (ver Paso 2.10) y tabla `SELECTOR_ITEMS` con el orden agrupado del selector (Encendido → Modos → Brillo → Temporizadores → Colores → "‹ Volver a estado").
+- [x] **Paso 3.1 — Módulo `LocalControl` (`include/local_control.h`, `src/local_control.cpp`)**
+  - Máquina de estados de dos vistas (`STATUS`/`SELECTOR`), toggle On/Off "a ciegas" con `BtnA` (sigue la última orden enviada por el propio dispositivo), selector con tabla índice→id y envío vía `IRManager.sendButton()`, logs `[BTN]` por Serial.
+  - Auto-avance rápido del selector manteniendo `BtnB` medido con `millis()` (M5Unified 0.2.x no genera eventos de repetición en los botones): retención 600 ms, avance cada 300 ms.
+- [x] **Paso 3.2 — Vista SELECTOR en la LCD (`include/ui_display.h`, `src/ui_display.cpp`)**
+  - `renderSelector()`: cabecera compartida con la vista de estado, grupo actual, posición (X/22), muestra de color, nombre del ítem en grande, pistas de gesto y el ítem "‹ Volver a estado" dibujado en gris. Render desacoplado con `M5Canvas`.
+- [x] **Paso 3.3 — Cableado en `main.cpp`**
+  - `localControl.begin()` en `setup()` y `localControl.update(irManager)` en `loop()` (repintado inmediato si cambia la vista/índice o se envía); el refresco de pantalla elige vista según `LocalControl`. Banner de arranque actualizado.
+- [x] **Paso 3.4 — Compilación** (`pio run -d 02-mando-web-rgb`: SUCCESS, RAM 16,0 %, Flash 39,3 %)
+- [ ] **Paso 3.5 — Validación en hardware con la bombilla real** (criterios en `docs/FASE_3_PLAN_IMPLEMENTACION.md` §6)
+- [x] **Paso 3.6 — Documentación** (`02-mando-web-rgb/README.md` con la sección "Control local"; plan de la fase en `docs/FASE_3_PLAN_IMPLEMENTACION.md`)
 
 > **Nota:** la clonación/aprendizaje y la persistencia de códigos en NVS quedan **descartadas**: el mando de la bombilla es siempre el mismo, así que la tabla de 21 códigos es fija. Solo se prevé persistir (opcional, Fase 4) los ajustes de alcance (`duty`, `repeats`, `txpin`).
 

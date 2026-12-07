@@ -1,7 +1,7 @@
 # Plan de Proyecto y Hoja de Ruta: Controlador IR RGB con M5StickS3
 
 ## 1. Resumen del Proyecto
-Desarrollo de un sistema autónomo basado en la placa **M5StickS3 (ESP32-S3)** para controlar una bombilla LED RGB por infrarrojos (tipo E27, mando Magic Lighting de 21 teclas) emitiendo los códigos NEC verificados de su mando original.
+Desarrollo de un sistema autónomo basado en la placa **M5StickS3 (ESP32-S3)** para controlar una bombilla LED RGB por infrarrojos (tipo E27, mando "Practical Series II" de 21 teclas) emitiendo los códigos NEC verificados de su mando original.
 
 El dispositivo crea su propio Punto de Acceso WiFi (**SoftAP**) y aloja una interfaz web interactiva (mando virtual), apoyándose además en la pantalla LCD integrada y los botones físicos del M5StickS3 para el control directo y el diagnóstico de señales IR. El mando de la bombilla es **fijo** (siempre el mismo), por lo que no se contempla clonación ni reasignación de códigos.
 
@@ -84,7 +84,7 @@ reto-ledRGB-IR/
    - **Transmisión (RMT TX):** `sendButton(id)` usa `NecTransmitter::sendNec(addr8, cmd)`, que compone la dirección estándar (`addr` + `~addr`) y emite 32 bits + pulso de parada con portadora de 38 kHz y `duty_cycle = 0.50` por defecto (fracción 0–1, ajustable en caliente entre 10–85 %). Cada pulsación envía la trama + 3 repeticiones NEC (configurables 0–8). `sendRawNec(uint16_t, uint8_t)` queda para tramas extendidas/clonadas y `sendCarrierBurst()` es un test de portadora continua.
    - **Emisor seleccionable:** LED interno (`GPIO 46`) o LED IR externo por el Grove `PORT.A` (`G9`), con `txpin int | grove | groveh` (invertido para LED a masa).
    - **Recepción (RMT RX):** Captura símbolos de pulso/espacio en un buffer RMT y valida las marcas NEC (Header: 9000µs/4500µs, Bit 0: 560µs/560µs, Bit 1: 560µs/1690µs). El RX **no se usa en el mando**: queda como herramienta de diagnóstico (`loopback`, `listen`) y para el inspector IR de la Fase 3.
-   - **Tabla de botones:** Los 21 códigos verificados del mando de la bombilla (Magic Lighting, `address = 0x00`) viven como **tabla fija en flash** (`include/ir_codes.h`), permanente: el mando es siempre el mismo y no se contempla clonación ni NVS para los códigos.
+   - **Tabla de botones:** Los 21 códigos verificados del mando de la bombilla (Practical Series II, `address = 0x00`) viven como **tabla fija en flash** (`include/ir_codes.h`), permanente: el mando es siempre el mismo y no se contempla clonación ni NVS para los códigos.
 2. **`WebPortal` (SoftAP + WebServer + Portal Cautivo):**
    - Crea la red WiFi `StickS3-RGB` con IP estática `192.168.4.1`.
    - Servidor DNS en puerto 53 para redirigir automáticamente cualquier dominio al mando web (Portal Cautivo).
@@ -101,32 +101,32 @@ reto-ledRGB-IR/
 
 ---
 
-## 4. Mapeo del Mando RGB (Magic Lighting 21 teclas, NEC estándar `Address 0x00`)
+## 4. Mapeo del Mando RGB (Practical Series II, 21 teclas, NEC estándar `Address 0x00`)
 
-Confirmado con capturas reales del mando de la bombilla. Las etiquetas corresponden a las funciones del mando Magic Lighting (On/Auto/Off, colores y efectos):
+Confirmado con capturas reales del mando de la bombilla. El mando físico es un **"Practical Series II"**; las etiquetas corresponden a la función real de cada posición (las iniciales —On/Auto/Off, Speed±/Effect±/Bright±, LightYellow…— venían del mapa genérico del "Magic Lighting" y se corrigieron en el Paso 2.10 de la hoja de ruta):
 
 | Tecla | Cmd | Código MSB | Raw M5 (LSB) |
 | :--- | :---: | :--- | :--- |
 | On | `0x45` | `0x00FFA25D` | `0xBA45FF00` |
-| Auto | `0x46` | `0x00FF629D` | `0xB946FF00` |
+| Ahorro (modo ahorro de energía) | `0x46` | `0x00FF629D` | `0xB946FF00` |
 | Off | `0x47` | `0x00FFE21D` | `0xB847FF00` |
-| Speed+ | `0x44` | `0x00FF22DD` | `0xBB44FF00` |
-| Effect+ | `0x40` | `0x00FF02FD` | `0xBF40FF00` |
-| Bright+ | `0x43` | `0x00FFC23D` | `0xBC43FF00` |
-| Speed− | `0x07` | `0x00FFE01F` | `0xF807FF00` |
-| Effect− | `0x15` | `0x00FFA857` | `0xEA15FF00` |
-| Bright− | `0x09` | `0x00FF906F` | `0xF609FF00` |
-| Red | `0x16` | `0x00FF6897` | `0xE916FF00` |
-| Green | `0x19` | `0x00FF9867` | `0xE619FF00` |
-| Blue | `0x0D` | `0x00FFB04F` | `0xF20DFF00` |
-| LightYellow | `0x0C` | `0x00FF30CF` | `0xF30CFF00` |
-| Moccasin | `0x18` | `0x00FF18E7` | `0xE718FF00` |
-| Yellow | `0x5E` | `0x00FF7A85` | `0xA15EFF00` |
-| Orange | `0x08` | `0x00FF10EF` | `0xF708FF00` |
-| GhostWhite | `0x1C` | `0x00FF38C7` | `0xE31CFF00` |
-| SkyBlue | `0x5A` | `0x00FF5AA5` | `0xA55AFF00` |
-| Pink | `0x42` | `0x00FF42BD` | `0xBD42FF00` |
-| LightGreen | `0x52` | `0x00FF4AB5` | `0xAD52FF00` |
-| FloralWhite | `0x4A` | `0x00FF52AD` | `0xB54AFF00` |
+| Flash (modo C) | `0x44` | `0x00FF22DD` | `0xBB44FF00` |
+| Timer 24H (ciclo diario) | `0x40` | `0x00FF02FD` | `0xBF40FF00` |
+| Timer 1H (temporizador único) | `0x43` | `0x00FFC23D` | `0xBC43FF00` |
+| Suave (modo S) | `0x07` | `0x00FFE01F` | `0xF807FF00` |
+| Dim+ (dim up, flash acelerado) | `0x15` | `0x00FFA857` | `0xEA15FF00` |
+| Dim− (dim down, destello lento) | `0x09` | `0x00FF906F` | `0xF609FF00` |
+| R | `0x16` | `0x00FF6897` | `0xE916FF00` |
+| G | `0x19` | `0x00FF9867` | `0xE619FF00` |
+| B | `0x0D` | `0x00FFB04F` | `0xF20DFF00` |
+| Rojo (preset) | `0x0C` | `0x00FF30CF` | `0xF30CFF00` |
+| Verde (preset) | `0x18` | `0x00FF18E7` | `0xE718FF00` |
+| Azul (preset) | `0x5E` | `0x00FF7A85` | `0xA15EFF00` |
+| Granate (rojo oscuro) | `0x08` | `0x00FF10EF` | `0xF708FF00` |
+| Naranja | `0x1C` | `0x00FF38C7` | `0xE31CFF00` |
+| Cielo (azul claro) | `0x5A` | `0x00FF5AA5` | `0xA55AFF00` |
+| Violeta (magenta) | `0x42` | `0x00FF42BD` | `0xBD42FF00` |
+| Lima (amarillo-verde) | `0x52` | `0x00FF4AB5` | `0xAD52FF00` |
+| Blanco (modo de iluminación) | `0x4A` | `0x00FF52AD` | `0xB54AFF00` |
 
-*(Nota: el mando usa NEC estándar con address `0x00`, por eso el receptor LSB-first de M5Stack lo muestra como `0xFF00` incluyendo el byte inverso. Las 21 teclas están verificadas con el banco de pruebas `01-receptor-ir-nec`; las etiquetas funcionales se corresponden con el mapa público del mando Magic Lighting de 21 teclas).*
+*(Nota: el mando usa NEC estándar con address `0x00`, por eso el receptor LSB-first de M5Stack lo muestra como `0xFF00` incluyendo el byte inverso. Las 21 teclas están verificadas con el banco de pruebas `01-receptor-ir-nec` sobre el mando real "Practical Series II" de la bombilla).*

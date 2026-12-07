@@ -159,3 +159,60 @@ void UIDisplay::drawLastButton(const IRManager& ir) {
     _canvas.setTextColor(st.lastOk ? COLOR_OK : COLOR_BAD);
     _canvas.drawString(ageText, 232, 120);
 }
+
+// ---------------------------------------------------------------------------
+// Vista SELECTOR (Fase 3)
+// ---------------------------------------------------------------------------
+
+void UIDisplay::renderSelector(size_t index, bool wifiReady, uint8_t clients, int32_t batteryPercent) {
+    _canvas.fillScreen(COLOR_BG);
+
+    drawHeader(wifiReady, clients, batteryPercent);
+
+    // Etiqueta del grupo y posición en el ciclo
+    const bool isExit = (index == SELECTOR_EXIT_INDEX);
+    const char* group = selectorGroupName(index);
+
+    _canvas.setFont(&fonts::Font0);
+    _canvas.setTextDatum(top_left);
+    _canvas.setTextColor(isExit ? COLOR_DIM : COLOR_ACCENT);
+    _canvas.drawString(group, 10, 31);
+
+    char posText[16];
+    snprintf(posText, sizeof(posText), "%u/%u",
+             static_cast<unsigned>(index + 1), static_cast<unsigned>(SELECTOR_ITEM_COUNT));
+    _canvas.setTextDatum(top_right);
+    _canvas.setTextColor(COLOR_DIM);
+    _canvas.drawString(posText, 232, 31);
+
+    // Panel central con el ítem actual
+    _canvas.drawRoundRect(8, 44, 224, 56, 6, isExit ? COLOR_LINE : COLOR_ACCENT);
+
+    if (isExit) {
+        // Ítem de salida: en gris y sin muestra de color
+        _canvas.setFont(&fonts::Font4);
+        _canvas.setTextDatum(middle_center);
+        _canvas.setTextColor(COLOR_DIM);
+        _canvas.drawString("Volver a estado", 120, 72);
+    } else {
+        const uint8_t id = SELECTOR_ITEMS[index];
+        const IRButton* b = findButtonById(id);
+        const uint16_t color = colorFromHex(b != nullptr ? b->colorHex : 0x64748B);
+
+        _canvas.fillRoundRect(18, 61, 34, 22, 5, color);
+        _canvas.drawRoundRect(18, 61, 34, 22, 5, COLOR_LINE);
+
+        _canvas.setFont(&fonts::Font4);
+        _canvas.setTextDatum(middle_left);
+        _canvas.setTextColor(COLOR_TEXT);
+        _canvas.drawString(b != nullptr ? b->name : "?", 62, 72);
+    }
+
+    // Pistas de gesto
+    _canvas.setFont(&fonts::Font0);
+    _canvas.setTextDatum(middle_center);
+    _canvas.setTextColor(COLOR_DIM);
+    _canvas.drawString("A=OK   B=Siguiente   B(mant.)=Rapido", 120, 118);
+
+    _canvas.pushSprite(0, 0);
+}

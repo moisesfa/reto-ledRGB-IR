@@ -7,11 +7,15 @@
 #include "ir_manager.h"
 
 // Pantalla de estado del mando (240x135 en rotación 3).
-// La Fase 3 añadirá los controles con BtnA/BtnB y el inspector IR; en la v1 solo informa.
+// Fase 3: vista de estado + vista selector de funciones controlada con BtnA/BtnB.
 class UIDisplay {
 public:
     void begin();
     void render(const IRManager& ir, bool wifiReady, uint8_t clients, int32_t batteryPercent);
+
+    // Vista SELECTOR (Fase 3): muestra el índice actual dentro de SELECTOR_ITEMS
+    // (0 = "‹ Volver a estado"). Reutiliza la cabecera de la vista de estado.
+    void renderSelector(size_t index, bool wifiReady, uint8_t clients, int32_t batteryPercent);
 
 private:
     void drawHeader(bool wifiReady, uint8_t clients, int32_t batteryPercent);

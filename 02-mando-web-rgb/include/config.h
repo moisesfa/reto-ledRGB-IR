@@ -46,4 +46,10 @@ constexpr uint32_t STATUS_POLL_MS  = 2000; // Sondeo de estado desde la web
 constexpr uint32_t SERIAL_BAUD     = 115200;
 constexpr uint16_t HTTP_TIMEOUT_MS = 3000;
 
+// --- Control local (Fase 3) ---
+// M5Unified 0.2.x no genera eventos de repetición: el auto-avance del selector
+// se mide con millis() tras mantener BtnB.
+constexpr uint32_t SELECTOR_HOLD_ADVANCE_MS  = 600; // Retención inicial antes del auto-avance
+constexpr uint32_t SELECTOR_ADVANCE_EVERY_MS = 300; // Intervalo del auto-avance
+
 } // namespace Config

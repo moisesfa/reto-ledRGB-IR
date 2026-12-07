@@ -5,6 +5,7 @@
 
 #include "config.h"
 #include "ir_manager.h"
+#include "local_control.h"
 #include "ui_display.h"
 #include "web_portal.h"
 
@@ -13,6 +14,7 @@ WebPortal webPortal;
 UIDisplay display;
 NecReceiver loopbackRx;
 bool loopbackRxReady = false;
+LocalControl localControl;
 
 uint32_t lastUiRender = 0;
 uint32_t lastHeartbeat = 0;
@@ -249,11 +251,12 @@ void pollSerialConsole() {
 void printBanner() {
     Serial.println();
     Serial.println("================================================================");
-    Serial.println("  M5StickS3 (ESP32-S3) - 02 Mando Web IR RGB (Fase 2)");
+    Serial.println("  M5StickS3 (ESP32-S3) - 02 Mando Web IR RGB (Fases 2-3)");
     Serial.println("  21 teclas NEC verificadas | Emisor RMT TX en GPIO 46 @ 38 kHz");
     Serial.println("================================================================");
     Serial.printf("  WiFi: %s  ->  http://%s\n", Config::AP_SSID, Config::AP_IP);
     Serial.println("  API:  GET /api/buttons · POST /api/send?id=N · GET /api/status");
+    Serial.println("  Botones: BtnA=On/Off · BtnB=Selector (control local, Fase 3)");
     Serial.println("  Consola: send N | status | duty | repeats | txpin | loopback | listen | ledtest | help");
     Serial.println("  Apunta el StickS3 hacia la bombilla RGB.");
     Serial.println("================================================================");
@@ -285,6 +288,9 @@ void setup() {
 
     display.begin();
 
+    // Fase 3: control local con BtnA/BtnB (toggle y selector en pantalla)
+    localControl.begin();
+
     if (!irManager.begin()) {
         Serial.println("[ERROR] El mando no podra emitir IR (RMT TX no disponible).");
     }
@@ -303,6 +309,12 @@ void loop() {
 
     pollSerialConsole();
 
+    // Fase 3: toggle On/Off con BtnA y selector en pantalla con BtnA/BtnB.
+    // Devuelve true si cambió la vista/índice o se envió algo: repintar ya.
+    if (localControl.update(irManager)) {
+        lastUiRender = 0;
+    }
+
     // Atiende DNS (portal cautivo) y peticiones HTTP del mando web
     webPortal.loop();
 
@@ -312,10 +324,15 @@ void loop() {
         Serial.printf("[WiFi] Clientes conectados: %u\n", static_cast<unsigned>(clients));
     }
 
-    // Refresco desacoplado de la pantalla LCD
+    // Refresco desacoplado de la pantalla LCD (vista según LocalControl)
     if (millis() - lastUiRender >= Config::UI_REFRESH_MS) {
-        display.render(irManager, webPortal.wifiReady(), clients,
-                       M5.Power.getBatteryLevel());
+        if (localControl.view() == LocalControl::View::SELECTOR) {
+            display.renderSelector(localControl.selectedIndex(), webPortal.wifiReady(),
+                                   clients, M5.Power.getBatteryLevel());
+        } else {
+            display.render(irManager, webPortal.wifiReady(), clients,
+                           M5.Power.getBatteryLevel());
+        }
         lastUiRender = millis();
     }
 
@@ -333,6 +350,5 @@ void loop() {
                       static_cast<unsigned>(st.lastButtonId));
     }
 
-    // Los controles con BtnA/BtnB se añaden en la Fase 3 (interfaz local).
     delay(1);
 }
