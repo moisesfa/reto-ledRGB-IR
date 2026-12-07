@@ -3,7 +3,7 @@
 Programa receptor de infrarrojos para el **M5StickS3 (ESP32-S3, SKU: K150)** basado en la [documentación oficial de M5Stack para IR NEC](https://docs.m5stack.com/en/arduino/m5sticks3/ir_nec), estructurado de forma modular con la librería privada `lib/IRNec`.
 
 ## Objetivo
-Evaluar la recepción de los 24 botones del mando a distancia de la bombilla RGB, verificar la tasa de acierto (`OK / RPT / ERR`) y obtener los códigos exactos (`Address`, `Command`, `Raw LSB` y `MSB`) antes de construir el clonador web.
+Evaluar la recepción de los 24 botones del mando a distancia de la bombilla RGB, verificar la tasa de acierto (`OK / RPT / ERR`) y obtener los códigos exactos (`Address`, `Command`, `Raw LSB` y `MSB`) antes de construir el mando web.
 
 ---
 
@@ -51,7 +51,7 @@ Evaluar la recepción de los 24 botones del mando a distancia de la bombilla RGB
   1. **`[Ultimo]`:** Muestra el último botón recibido con su `Addr`, `Cmd`, `Raw (M5)` y `MSB Hex`, indicando si es `NEC-STD`, `NEC-EXT`, `REPEAT` o `NO NEC`.
   2. **`[Historial]`:** Lista las últimas 5 tramas NEC válidas recibidas.
   3. **`[RAW Serial]`:** Muestra en pantalla la duración de la cabecera y vuelca todos los pulsos en microsegundos por el Monitor Serie.
-  4. **`[Teclado]`:** Rejilla con las 21 teclas numeradas (1 arriba-izquierda, 21 abajo-derecha) según el mando VARICART; la tecla pulsada se resalta en verde y se atenúa a los 2 segundos. El pie muestra `Tecla N · Cmd 0xNN`. Solo las tramas de datos actualizan el resaltado (los `REPEAT` no llevan comando y no lo refrescan).
+  4. **`[Teclado]`:** Rejilla con las 21 teclas numeradas (1 arriba-izquierda, 21 abajo-derecha) según el mando de la bombilla (Magic Lighting); la tecla pulsada se resalta en verde y se atenúa a los 2 segundos. El pie muestra `Tecla N · Cmd 0xNN`. Solo las tramas de datos actualizan el resaltado (los `REPEAT` no llevan comando y no lo refrescan). Las etiquetas corresponden a las funciones reales (On/Auto/Off, velocidad/efecto/brillo y colores).
 
 ---
 
