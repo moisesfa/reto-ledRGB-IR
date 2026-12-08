@@ -139,7 +139,7 @@ Detalles internos:
 - [x] **Paso 3.2** — `ui_display`: `renderSelector()` con el layout descrito.
 - [x] **Paso 3.3** — `main.cpp`: cablear `LocalControl` en `setup()`/`loop()` y el reparto de vistas.
 - [x] **Paso 3.4** — Compilar (`pio run -d 02-mando-web-rgb`: SUCCESS, RAM 16,0 %, Flash 39,3 %).
-- [ ] **Paso 3.5** — Flashear y validar en hardware (ver §6).
+- [x] **Paso 3.5** — Flashear y validar en hardware (ver §6). **Validado por el usuario:** toggle, selector, envíos, vuelta a estado y convivencia con la web.
 - [x] **Paso 3.6** — Documentación (`HOJA_DE_RUTA.md` Fase 3 reescrita, `PLAN_DE_PROYECTO.md` §4 y README de `02-mando-web-rgb`).
 
 ## 6. Validación en hardware (criterios de aceptación)

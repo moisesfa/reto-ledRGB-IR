@@ -122,20 +122,25 @@ Objetivo: controlar la bombilla **sin el móvil**, usando la pantalla `135x240` 
 - [x] **Paso 3.3 — Cableado en `main.cpp`**
   - `localControl.begin()` en `setup()` y `localControl.update(irManager)` en `loop()` (repintado inmediato si cambia la vista/índice o se envía); el refresco de pantalla elige vista según `LocalControl`. Banner de arranque actualizado.
 - [x] **Paso 3.4 — Compilación** (`pio run -d 02-mando-web-rgb`: SUCCESS, RAM 16,0 %, Flash 39,3 %)
-- [ ] **Paso 3.5 — Validación en hardware con la bombilla real** (criterios en `docs/FASE_3_PLAN_IMPLEMENTACION.md` §6)
+- [x] **Paso 3.5 — Validación en hardware con la bombilla real** (criterios en `docs/FASE_3_PLAN_IMPLEMENTACION.md` §6)
+  - **Validado por el usuario:** toggle On/Off con `BtnA`, selector con ciclo/auto-avance mantenido, envío de funciones y colores, vuelta a la vista de estado y convivencia con el mando web. Criterios §6 superados.
 - [x] **Paso 3.6 — Documentación** (`02-mando-web-rgb/README.md` con la sección "Control local"; plan de la fase en `docs/FASE_3_PLAN_IMPLEMENTACION.md`)
 
 > **Nota:** la clonación/aprendizaje y la persistencia de códigos en NVS quedan **descartadas**: el mando de la bombilla es siempre el mismo, así que la tabla de 21 códigos es fija. Solo se prevé persistir (opcional, Fase 4) los ajustes de alcance (`duty`, `repeats`, `txpin`).
 
 ---
 
-## Fase 4: Ampliaciones Opcionales (`02-mando-web-rgb`)
-Objetivo: Mejoras de usabilidad sobre el mando web y la interfaz local.
+## Fase 4: RTC y Ampliaciones (`02-mando-web-rgb`)
+Objetivo: automatización real y mejoras de usabilidad. Reordenada con el plan del reloj en tiempo real (`docs/FASE_4_PLAN_RTC.md`): primero la hora persistente (Unit RTC BM8563 en Grove PORT.A) y la programación horaria, que habilitan el resto.
 
-- [ ] **Paso 4.1 — Escenas**: secuencias de varias teclas con retardo (p. ej. "cine" = encender + azul + brillo bajo).
-- [ ] **Paso 4.2 — Renombrar teclas** y personalizar colores/iconos desde la web.
-- [ ] **Paso 4.3 — Inspector IR en la web**: ver en vivo los códigos capturados y su RAW.
-- [ ] **Paso 4.4 — Persistir ajustes de alcance** (`duty`, `repeats`, `txpin`) en NVS para que sobrevivan a los reinicios.
+- [ ] **Paso 4.1 — RTC BM8563 (Unit RTC en Grove PORT.A)**
+  - Hora fiable que sobrevive a reinicios (pila CR1220 del Unit). Autodetección al arranque en el I2C externo (`SDA=G9, SCL=G10`, `0x51`); si hay RTC, `txpin grove/groveh` queda bloqueado (PORT.A compartido). Puesta en hora desde la web (hora del navegador) y por Serial. Hora en la cabecera LCD.
+- [ ] **Paso 4.2 — Programación horaria**
+  - Eventos `{hora, minuto, tecla}` (1–8) persistidos en NVS y ejecutados por el propio StickS3 vía `IRManager.sendButton()`. Editor en la web (sección "Horarios", oculta sin RTC) y comandos `sched` por Serial. Sin re-ejecutar eventos pasados tras un reinicio.
+- [ ] **Paso 4.3 — Escenas**: secuencias de varias teclas con retardo (p. ej. "cine" = encender + azul + brillo bajo); con RTC se pueden programar como el resto de eventos.
+- [ ] **Paso 4.4 — Renombrar teclas** y personalizar colores/iconos desde la web.
+- [ ] **Paso 4.5 — Inspector IR en la web** (opcional): ver en vivo los códigos capturados y su RAW. El inspector IR en pantalla de la Fase 3 quedó descartado.
+- [ ] **Paso 4.6 — Persistir ajustes de alcance** (`duty`, `repeats`, `txpin`) en NVS para que sobrevivan a los reinicios (mismo mecanismo que los horarios).
 
 ---
 
