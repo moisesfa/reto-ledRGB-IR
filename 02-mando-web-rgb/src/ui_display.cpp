@@ -44,14 +44,14 @@ void UIDisplay::render(const IRManager& ir, RtcManager& rtc, size_t activeSchedu
                        bool wifiReady, uint8_t clients, int32_t batteryPercent) {
     _canvas.fillScreen(COLOR_BG);
 
-    drawHeader(wifiReady, clients, batteryPercent, rtc);
-    drawNetwork(activeSchedules, rtc.ready());
+    drawHeader(wifiReady, clients, batteryPercent);
+    drawNetwork(activeSchedules, rtc);
     drawLastButton(ir);
 
     _canvas.pushSprite(0, 0);
 }
 
-void UIDisplay::drawHeader(bool wifiReady, uint8_t clients, int32_t batteryPercent, RtcManager& rtc) {
+void UIDisplay::drawHeader(bool wifiReady, uint8_t clients, int32_t batteryPercent) {
     _canvas.fillRect(0, 0, 240, 24, COLOR_PANEL);
     _canvas.drawFastHLine(0, 24, 240, COLOR_LINE);
 
@@ -59,15 +59,6 @@ void UIDisplay::drawHeader(bool wifiReady, uint8_t clients, int32_t batteryPerce
     _canvas.setTextDatum(middle_left);
     _canvas.setTextColor(COLOR_ACCENT);
     _canvas.drawString("MANDO IR", 8, 12);
-
-    const RtcManager::DateTime now = rtc.now();
-    if (now.valid) {
-        char timeText[8];
-        snprintf(timeText, sizeof(timeText), "%02u:%02u",
-                 static_cast<unsigned>(now.hour), static_cast<unsigned>(now.minute));
-        _canvas.setTextColor(COLOR_TEXT);
-        _canvas.drawString(timeText, 62, 12);
-    }
 
     // Indicador WiFi + clientes
     _canvas.fillCircle(104, 12, 3, wifiReady ? COLOR_OK : COLOR_BAD);
@@ -105,11 +96,25 @@ void UIDisplay::drawHeader(bool wifiReady, uint8_t clients, int32_t batteryPerce
     _canvas.drawString(batteryText, bx - 4, 12);
 }
 
-void UIDisplay::drawNetwork(size_t activeSchedules, bool rtcReady) {
+void UIDisplay::drawNetwork(size_t activeSchedules, RtcManager& rtc) {
     _canvas.setFont(&fonts::Font0);
     _canvas.setTextDatum(top_left);
     _canvas.setTextColor(COLOR_DIM);
     _canvas.drawString("WiFi / Mando web", 10, 31);
+
+    const RtcManager::DateTime now = rtc.now();
+    if (now.valid) {
+        char timeText[8];
+        snprintf(timeText, sizeof(timeText), "%02u:%02u",
+                 static_cast<unsigned>(now.hour), static_cast<unsigned>(now.minute));
+        _canvas.setFont(&fonts::Font2);
+        _canvas.setTextDatum(top_right);
+        _canvas.setTextColor(COLOR_ACCENT);
+        _canvas.drawString(timeText, 232, 29);
+        _canvas.setFont(&fonts::Font0);
+        _canvas.setTextDatum(top_left);
+        _canvas.setTextColor(COLOR_DIM);
+    }
 
     _canvas.setFont(&fonts::Font4);
     _canvas.setTextDatum(top_left);
@@ -120,7 +125,7 @@ void UIDisplay::drawNetwork(size_t activeSchedules, bool rtcReady) {
     _canvas.setTextColor(COLOR_DIM);
     _canvas.drawString(Config::AP_SSID, 10, 75);
     _canvas.setTextDatum(top_right);
-    if (rtcReady) {
+    if (rtc.ready()) {
         char scheduleText[24];
         snprintf(scheduleText, sizeof(scheduleText), "Horarios: %u",
                  static_cast<unsigned>(activeSchedules));
@@ -185,7 +190,7 @@ void UIDisplay::renderSelector(size_t index, RtcManager& rtc, bool wifiReady,
                                uint8_t clients, int32_t batteryPercent) {
     _canvas.fillScreen(COLOR_BG);
 
-    drawHeader(wifiReady, clients, batteryPercent, rtc);
+    drawHeader(wifiReady, clients, batteryPercent);
 
     // Etiqueta del grupo y posición en el ciclo
     const bool isExit = (index == SELECTOR_EXIT_INDEX);
@@ -202,6 +207,17 @@ void UIDisplay::renderSelector(size_t index, RtcManager& rtc, bool wifiReady,
     _canvas.setTextDatum(top_right);
     _canvas.setTextColor(COLOR_DIM);
     _canvas.drawString(posText, 232, 31);
+
+    const RtcManager::DateTime now = rtc.now();
+    if (now.valid) {
+        char timeText[8];
+        snprintf(timeText, sizeof(timeText), "%02u:%02u",
+                 static_cast<unsigned>(now.hour), static_cast<unsigned>(now.minute));
+        _canvas.setFont(&fonts::Font2);
+        _canvas.setTextDatum(middle_center);
+        _canvas.setTextColor(COLOR_ACCENT);
+        _canvas.drawString(timeText, 120, 35);
+    }
 
     // Panel central con el ítem actual
     _canvas.drawRoundRect(8, 44, 224, 56, 6, isExit ? COLOR_LINE : COLOR_ACCENT);

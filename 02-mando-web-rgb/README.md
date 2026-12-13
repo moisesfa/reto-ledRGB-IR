@@ -22,6 +22,17 @@ de hora tras cortar alimentación usando la pila CR1225.
 
 </details>
 
+<details>
+<summary>Ver foto de la pantalla LCD con la hora RTC</summary>
+
+<p align="center">
+  <img src="../docs/pantalla.jpg"
+       alt="M5StickS3 mostrando el estado del mando IR, la hora RTC y los horarios activos en la pantalla LCD"
+       width="720">
+</p>
+
+</details>
+
 > **Nota de alcance:** el mando de la bombilla es **fijo** (siempre el mismo), así que la tabla de 21 códigos no se reasigna ni se clona: no hay aprendizaje ni NVS para los códigos.
 
 ---

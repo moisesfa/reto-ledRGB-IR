@@ -29,6 +29,17 @@ Cada carpeta numerada (`00-...`, `01-...`, etc.) es un proyecto **PlatformIO** i
 
 </details>
 
+<details>
+<summary>Ver foto de la pantalla LCD con la hora RTC</summary>
+
+<p align="center">
+  <img src="docs/pantalla.jpg"
+       alt="M5StickS3 mostrando el estado del mando IR, la hora RTC y los horarios activos en la pantalla LCD"
+       width="720">
+</p>
+
+</details>
+
 ---
 
 ## Hardware Base Común (M5StickS3 - SKU: K150)

@@ -21,8 +21,8 @@ public:
                         uint8_t clients, int32_t batteryPercent);
 
 private:
-    void drawHeader(bool wifiReady, uint8_t clients, int32_t batteryPercent, RtcManager& rtc);
-    void drawNetwork(size_t activeSchedules, bool rtcReady);
+    void drawHeader(bool wifiReady, uint8_t clients, int32_t batteryPercent);
+    void drawNetwork(size_t activeSchedules, RtcManager& rtc);
     void drawLastButton(const IRManager& ir);
 
     M5Canvas _canvas{&M5.Display};
