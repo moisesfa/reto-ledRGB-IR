@@ -16,7 +16,18 @@ Cada carpeta numerada (`00-...`, `01-...`, etc.) es un proyecto **PlatformIO** i
 | :---: | :--- | :--- | :---: |
 | **00** | [`00-hola-mundo-sticks3`](./00-hola-mundo-sticks3/) | **Fase 0:** Proyecto base "Hola Mundo" para validar entorno PlatformIO, pantalla LCD ST7789P3, botones (`BtnA`/`BtnB`), IMU, batería y Monitor Serie USB-C. | Completado ✅ |
 | **01** | [`01-receptor-ir-nec`](./01-receptor-ir-nec/) | **Fases 1, 1.5 y 1.6:** Banco de pruebas del receptor IR NEC (`GPIO 42`, RMT RX) con librería modular `lib/IRNec`, decodificación multi-trama, tolerancias ±25 %, motivos de error, estadísticas `OK/RPT/ERR`, historial, volcado RAW y vista de teclado de 21 botones con atenuación a 2 s. | Completado ✅ (21/21 teclas) |
-| **02** | [`02-mando-web-rgb`](./02-mando-web-rgb/) | **Fase 2:** Mando virtual por WiFi (SoftAP `StickS3-RGB`) con las 21 teclas verificadas del mando Magic Lighting (On/Off/colores), emisión NEC por RMT TX (LED interno `GPIO 46` o externo por Grove con `txpin`), repeticiones y duty ajustables, "mantener pulsado" en la web y consola de diagnóstico. **Siguientes fases:** 3 = interfaz local (pantalla + BtnA/BtnB), 4 = ampliaciones opcionales, 5 = pruebas finales. | Completada ✅ (control a corta distancia verificado; el alcance largo depende del LED, ver `02/README.md`) |
+| **02** | [`02-mando-web-rgb`](./02-mando-web-rgb/) | **Fases 2–4:** mando web IR con 21 teclas, control local por pantalla/BtnA/BtnB, RTC DS3234 opcional por SPI y hasta 8 horarios semanales persistidos en NVS. | RTC detectado y hora web validada ✅; falta probar ejecución semanal IR |
+
+<details>
+<summary>Ver captura del mando web con RTC y programación semanal</summary>
+
+<p align="center">
+  <img src="docs/Screenshot_20261213_230109_Chrome.jpg"
+       alt="Mando web RGB en móvil con la hora RTC centrada y selección de días semanales"
+       width="360">
+</p>
+
+</details>
 
 ---
 

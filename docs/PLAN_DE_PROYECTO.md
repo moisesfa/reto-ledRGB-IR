@@ -16,8 +16,8 @@ El dispositivo crea su propio Punto de Acceso WiFi (**SoftAP**) y aloja una inte
 | **Emisor IR (TX)** | `GPIO 46` | Envío de tramas NEC moduladas a 38 kHz hacia la bombilla RGB. El LED está físicamente en el **borde superior** del StickS3 (extremo opuesto al USB-C), no en la pantalla. |
 | **Receptor IR (RX)** | `GPIO 42` | Captura y decodificación para diagnóstico (`loopback` y `listen`) |
 | **Pantalla LCD** | `ST7789P3` (135x240 px) | Visualización de red WiFi, IP, estado de batería, último comando y modo actual |
-| **Botón A (`BtnA`)** | `GPIO 11` | Control rápido local (ON/OFF y ciclo de colores principales sin móvil) |
-| **Botón B (`BtnB`)** | `GPIO 12` | Conmutación entre vista de estado e inspector IR (Fase 3) |
+| **Botón A (`BtnA`)** | `GPIO 11` | Toggle On/Off y ejecución de tecla desde selector local |
+| **Botón B (`BtnB`)** | `GPIO 12` | Entrada y navegación por el selector de 21 funciones |
 | **PMIC** | `M5PM1` (I2C `0x6E`) | Gestión de energía, lectura de batería y habilitación de línea `EXT_5V` |
 
 ### 2.2. Requisitos Críticos de Hardware del M5StickS3
@@ -38,6 +38,9 @@ El dispositivo crea su propio Punto de Acceso WiFi (**SoftAP**) y aloja una inte
    - El LED IR del StickS3 está en el **borde superior** (extremo opuesto al USB-C, junto al HAT2), no en la pantalla. Para controlar la bombilla hay que apuntar ese borde.
 7. **Alcance del LED interno:**
    - El LED SMD interno es de haz ancho y potencia limitada: el mando físico llega bastante más lejos. Subir `duty` (hasta 85 %) o `repeats` ayuda poco; el salto real se logra con un LED 940 nm externo por el Grove `PORT.A` (`G9`), soportado con `txpin`.
+8. **RTC opcional (Fase 4):**
+   - Módulo SparkFun DeadOn RTC **DS3234**, conectado por SPI en HAT2: `G5=CLK`, `G4=MISO`, `G6=MOSI`, `G7=SS`, `3V3_L2=VCC`, `GND=GND`.
+   - Requiere adaptador HAT2→header de 7 pines, header soldado y pila CR1225 (no incluida). El Grove PORT.A no se comparte y sigue disponible para TX IR externo.
 
 ---
 
@@ -69,12 +72,16 @@ reto-ledRGB-IR/
     │   ├── config.h
     │   ├── ir_codes.h
     │   ├── ir_manager.h
+    │   ├── rtc_manager.h
+    │   ├── schedule_manager.h
     │   ├── ui_display.h
     │   ├── web_portal.h
     │   └── web_ui.h
     └── src/
         ├── main.cpp
         ├── ir_manager.cpp
+        ├── rtc_manager.cpp
+        ├── schedule_manager.cpp
         ├── ui_display.cpp
         └── web_portal.cpp
 ```
@@ -83,21 +90,27 @@ reto-ledRGB-IR/
 1. **`IRManager` (Motor Infrarrojo):**
    - **Transmisión (RMT TX):** `sendButton(id)` usa `NecTransmitter::sendNec(addr8, cmd)`, que compone la dirección estándar (`addr` + `~addr`) y emite 32 bits + pulso de parada con portadora de 38 kHz y `duty_cycle = 0.50` por defecto (fracción 0–1, ajustable en caliente entre 10–85 %). Cada pulsación envía la trama + 3 repeticiones NEC (configurables 0–8). `sendRawNec(uint16_t, uint8_t)` queda para tramas extendidas/clonadas y `sendCarrierBurst()` es un test de portadora continua.
    - **Emisor seleccionable:** LED interno (`GPIO 46`) o LED IR externo por el Grove `PORT.A` (`G9`), con `txpin int | grove | groveh` (invertido para LED a masa).
-   - **Recepción (RMT RX):** Captura símbolos de pulso/espacio en un buffer RMT y valida las marcas NEC (Header: 9000µs/4500µs, Bit 0: 560µs/560µs, Bit 1: 560µs/1690µs). El RX **no se usa en el mando**: queda como herramienta de diagnóstico (`loopback`, `listen`) y para el inspector IR de la Fase 3.
+    - **Recepción (RMT RX):** Captura símbolos de pulso/espacio en un buffer RMT y valida las marcas NEC (Header: 9000µs/4500µs, Bit 0: 560µs/560µs, Bit 1: 560µs/1690µs). El RX no se usa en el mando: queda como herramienta de diagnóstico (`loopback`, `listen`).
    - **Tabla de botones:** Los 21 códigos verificados del mando de la bombilla (Practical Series II, `address = 0x00`) viven como **tabla fija en flash** (`include/ir_codes.h`), permanente: el mando es siempre el mismo y no se contempla clonación ni NVS para los códigos.
 2. **`WebPortal` (SoftAP + WebServer + Portal Cautivo):**
    - Crea la red WiFi `StickS3-RGB` con IP estática `192.168.4.1`.
    - Servidor DNS en puerto 53 para redirigir automáticamente cualquier dominio al mando web (Portal Cautivo).
-   - **Endpoints API REST (Fase 2, implementados):**
+    - **Endpoints API REST (Fases 2 y 4):**
      - `GET /` -> Interfaz web del mando de 21 botones.
      - `GET /api/buttons` -> Lista en JSON de los 21 botones (id, nombre, color, comando).
      - `POST /api/send` -> Emite el código del botón indicado (`id=1..21`); también acepta `GET /api/send?id=N`.
-     - `GET /api/status` -> Estado actual: batería, clientes WiFi, uptime, heap, duty, repeats, pin del emisor y último botón enviado.
+      - `GET /api/status` -> Estado actual: batería, clientes WiFi, uptime, heap, duty, repeats, pin del emisor y último botón enviado.
+      - `GET/POST /api/rtc` -> Estado del reloj y sincronización desde el navegador.
+      - `GET/POST/DELETE /api/schedule` -> Lista, alta/edición, activación y borrado de hasta 8 horarios semanales persistidos en NVS.
    - No hay endpoints de clonación ni aprendizaje: la tabla de códigos es fija.
 3. **`UIDisplay` (Interfaz en Pantalla LCD ST7789P3):**
-   - Cabecera con nombre del WiFi, IP (`192.168.4.1`), número de clientes conectados y porcentaje de batería.
-   - Panel central dinámico con la IP, SSID y el último botón/color enviado con su comando NEC.
-   - Vista de **inspector IR** (Fase 3), activable con `BtnB`.
+    - Vista de estado con red, batería, hora RTC cuando válida y contador de horarios activos; la cabecera web muestra un reloj grande y centrado.
+    - Vista SELECTOR con las 21 funciones, controlada por `BtnA`/`BtnB`.
+    - Último botón/color enviado con su comando NEC.
+4. **`RtcManager` y `ScheduleManager` (Fase 4):**
+    - DS3234 SPI en pines HAT2 remapeados; autodetección por SRAM validada en hardware (`0x5A/0xA5`) y hora inválida si el bit OSF está activo.
+    - Hasta 8 horarios semanales `{hora, minuto, buttonId, daysMask}` almacenados en NVS y ejecutados por `IRManager`; los días se codifican de lunes a domingo en bits 0..6 y se persiste el minuto ejecutado para impedir duplicados tras reinicio.
+    - Sin RTC conectado, los controles de Fases 2–3 siguen operativos y la sección de horarios permanece oculta.
 
 ---
 

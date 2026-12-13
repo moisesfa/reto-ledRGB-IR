@@ -4,6 +4,24 @@
 
 **Fase 3:** control local **sin móvil** con los botones físicos: `BtnA` hace toggle On/Off de un toque y `BtnB` abre un **selector en pantalla** de las 21 funciones (ver "Control local" más abajo).
 
+**Fase 4:** reloj de tiempo real **DS3234 SparkFun DeadOn** por SPI en el HAT2 y hasta 8 horarios semanales persistidos en NVS. Si el DS3234 no está conectado, el firmware mantiene el comportamiento anterior y oculta los horarios.
+
+**Progreso validado en hardware:** DS3234 autodetectado por SPI y prueba SRAM correcta
+(`0x5A/0xA5`); la hora de la web se muestra grande y centrada (confirmado por el
+usuario). Pendiente: comprobar un evento semanal real, persistencia NVS y retención
+de hora tras cortar alimentación usando la pila CR1225.
+
+<details>
+<summary>Ver captura del mando web con RTC y programación semanal</summary>
+
+<p align="center">
+  <img src="../docs/Screenshot_20261213_230109_Chrome.jpg"
+       alt="Mando web RGB en móvil con la hora RTC centrada y selección de días semanales"
+       width="360">
+</p>
+
+</details>
+
 > **Nota de alcance:** el mando de la bombilla es **fijo** (siempre el mismo), así que la tabla de 21 códigos no se reasigna ni se clona: no hay aprendizaje ni NVS para los códigos.
 
 ---
@@ -19,6 +37,8 @@
 │   ├── ir_codes.h        # Tabla fija de los 21 botones + orden del selector (Fase 3)
 │   ├── ir_manager.h      # Motor IR: envío de botones y último envío
 │   ├── local_control.h   # Fase 3: control local con BtnA/BtnB (toggle + selector)
+│   ├── rtc_manager.h     # Fase 4: DS3234 por SPI, hora y estado OSF
+│   ├── schedule_manager.h # Fase 4: horarios semanales y persistencia NVS
 │   ├── ui_display.h      # Pantalla LCD 240x135: vista de estado + vista selector
 │   ├── web_portal.h      # SoftAP + DNS cautivo + API REST
 │   └── web_ui.h          # HTML/CSS/JS del mando (servido desde flash)
@@ -33,6 +53,8 @@
     ├── main.cpp
     ├── ir_manager.cpp
     ├── local_control.cpp
+    ├── rtc_manager.cpp
+    ├── schedule_manager.cpp
     ├── ui_display.cpp
     └── web_portal.cpp
 ```
@@ -103,6 +125,57 @@ El selector recorre las funciones **agrupadas por uso**: Encendido (On, Off, Aho
 
 > **Nota:** `NecReceiver` ya no se usa en la Fase 3 (quedó descartado el inspector IR en pantalla); sigue disponible como diagnóstico por Monitor Serie (`loopback`, `listen`).
 
+### RTC DS3234 y horarios (Fase 4)
+
+El reloj opcional **SparkFun DeadOn RTC (DS3234, BOB-10160)** usa SPI por el HAT2.
+Requiere soldar su header de 7 pines y fabricar un adaptador HAT2→header; no
+enchufa directamente. Usa alimentación de **3,3 V** y una pila **CR1225** (no
+incluida, polo `+` hacia arriba). El bus Grove PORT.A permanece libre para el LED
+IR externo.
+
+| HAT2 del StickS3 | DeadOn RTC |
+| :--- | :--- |
+| `G5` | `CLK` |
+| `G4` | `MISO` |
+| `G6` | `MOSI` |
+| `G7` | `SS` |
+| `3V3_L2` | `VCC` |
+| `GND` | `GND` |
+| `SQW` | Sin conectar |
+
+Al entrar al mando web, el navegador sincroniza automáticamente la **hora local**
+con el RTC. El módulo no guarda zona horaria: si se usa un navegador de otra zona,
+al abrir la web se ajustará a la hora local de ese navegador. Sin RTC o con el bit
+OSF activo (hora perdida), no se ejecutan horarios. El estado/selector LCD muestra
+la hora cuando es válida; la vista de estado también indica los horarios activos.
+En la interfaz web, la hora aparece en un bloque grande centrado bajo la cabecera.
+
+Se pueden guardar hasta **8 eventos semanales**; cada uno emite una tecla del mando
+en los días seleccionados, mediante el mismo IRManager que usan la web y los
+botones físicos. La UI permite marcar L, M, X, J, V, S y D. Los horarios creados
+antes de esta opción se conservan como eventos de todos los días. La lista y el
+marcador de última ejecución se guardan en NVS.
+
+Comandos de Monitor Serie:
+
+```text
+rtc                    # Mostrar hora o estado de validez
+rtc set 18:30[:SS]     # Ajustar hora; si no hay fecha válida usa 2000-01-01
+sched list              # Listar eventos (slots 1..8 y máscara semanal)
+sched add 21:15 1       # Añadir On diario (id 1) en el siguiente slot libre
+sched add 08:00 1 31    # On de lunes a viernes (bits 0..4 = 31)
+sched add 10:00 3 96    # Off sábado y domingo (bits 5..6 = 96)
+sched on 1              # Activar slot 1
+sched off 1             # Desactivar slot 1
+sched del 1             # Eliminar slot 1
+sched clear             # Eliminar todos los horarios
+```
+
+La UI web permite añadir una hora y tecla, seleccionar los días, activar/desactivar
+y eliminar eventos; también muestra el próximo horario. Un evento solo se ejecuta
+cuando coinciden la hora y uno de sus días marcados. Un evento que ya se ejecutó
+en ese minuto no vuelve a enviarse tras reiniciar el StickS3.
+
 > **Importante — dónde apuntar:** el emisor IR del StickS3 está en el **borde superior** (el extremo opuesto al USB-C, junto al conector HAT2), no en la pantalla. Para controlar la bombilla, apunta ese borde directamente hacia ella, a 20–50 cm y sin obstáculos. La pantalla puede mirar hacia ti o hacia arriba.
 
 > **Seguridad:** la red es abierta en la v1. Define `AP_PASSWORD` en `include/config.h` (mínimo 8 caracteres) para protegerla; cualquiera conectado a la red puede controlar la bombilla.
@@ -164,7 +237,7 @@ Con un LED de 5 mm a 940 nm y ~50–80 mA de pico el alcance se acerca mucho al 
 
 ---
 
-## API REST (Fase 2)
+## API REST (Fases 2 y 4)
 
 | Método | Ruta | Descripción |
 | :--- | :--- | :--- |
@@ -172,6 +245,12 @@ Con un LED de 5 mm a 940 nm y ~50–80 mA de pico el alcance se acerca mucho al 
 | `GET` | `/api/buttons` | JSON con los 21 botones: `id`, `name`, `color`, `address`, `command`, `commandHex`. |
 | `POST` | `/api/send` | Emite el botón indicado. Cuerpo `application/x-www-form-urlencoded`: `id=1..21`. También acepta `GET /api/send?id=N`. |
 | `GET` | `/api/status` | Batería, clientes WiFi, uptime, heap, duty, repeats, pin del emisor, estado del TX y último botón enviado. |
+| `GET` | `/api/rtc` | Estado del RTC y hora (si está conectado). |
+| `POST` | `/api/rtc` | Ajusta el reloj. Cuerpo `epoch=<segundos>`; el navegador envía hora de pared local codificada como epoch. |
+| `GET` | `/api/schedule` | Lista de eventos, validez del RTC y próximo evento. |
+| `POST` | `/api/schedule` | Añade/actualiza evento: `id` opcional (1..8), `hour`, `minute`, `buttonId` (1..21), `daysMask` opcional (bits 0..6 = L..D; omitir = todos los días), `enabled` opcional. Sin `id`, usa un slot libre. |
+| `POST` | `/api/schedule` | Cambia estado con `id` y `enabled=true|false`. |
+| `DELETE` | `/api/schedule?id=N` | Elimina el slot indicado. |
 
 Ejemplos:
 
@@ -179,6 +258,9 @@ Ejemplos:
 curl http://192.168.4.1/api/buttons          # Tabla completa
 curl http://192.168.4.1/api/status           # Estado del StickS3
 curl -X POST -d 'id=3' http://192.168.4.1/api/send   # Off
+curl http://192.168.4.1/api/rtc
+curl -X POST -d 'hour=21&minute=15&buttonId=1&daysMask=31' http://192.168.4.1/api/schedule
+curl -X DELETE 'http://192.168.4.1/api/schedule?id=1'
 ```
 
 Respuesta de `/api/send`:
@@ -240,10 +322,11 @@ Conectado a la WiFi `StickS3-RGB` y abriendo `192.168.4.1`, **las 21 teclas del 
 
 ---
 
-## Siguientes fases
+## Estado de las fases
 
-- **Fase 3 — Control local (implementado, pendiente de validar en hardware):** toggle On/Off con `BtnA` y selector en pantalla de las 21 funciones con `BtnA`/`BtnB` (ver "Control local"). El inspector IR en pantalla quedó descartado.
-- **Fase 4 — Ampliaciones (opcionales):** escenas, renombrar teclas/colores desde la web, inspector IR en la web y persistencia en NVS de los ajustes de alcance (`duty`, `repeats`, `txpin`).
+- **Fase 3 — Control local:** implementada y validada; toggle On/Off con `BtnA` y selector en pantalla de las 21 funciones con `BtnA`/`BtnB` (ver "Control local"). El inspector IR en pantalla quedó descartado.
+- **Fase 4 — RTC y horarios:** implementada y compilada; la validación con el módulo DS3234 conectado está pendiente. Ver "RTC DS3234 y horarios".
+- Las escenas, renombrado de teclas, inspector IR en la web y persistencia de ajustes de alcance (`duty`, `repeats`, `txpin`) siguen como ampliaciones futuras.
 - **Fase 5 — Pruebas finales con la bombilla y documentación.**
 
 La clonación/aprendizaje quedó descartada: el mando de la bombilla es siempre el mismo.

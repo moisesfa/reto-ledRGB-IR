@@ -40,17 +40,18 @@ void UIDisplay::begin() {
     _canvas.pushSprite(0, 0);
 }
 
-void UIDisplay::render(const IRManager& ir, bool wifiReady, uint8_t clients, int32_t batteryPercent) {
+void UIDisplay::render(const IRManager& ir, RtcManager& rtc, size_t activeSchedules,
+                       bool wifiReady, uint8_t clients, int32_t batteryPercent) {
     _canvas.fillScreen(COLOR_BG);
 
-    drawHeader(wifiReady, clients, batteryPercent);
-    drawNetwork();
+    drawHeader(wifiReady, clients, batteryPercent, rtc);
+    drawNetwork(activeSchedules, rtc.ready());
     drawLastButton(ir);
 
     _canvas.pushSprite(0, 0);
 }
 
-void UIDisplay::drawHeader(bool wifiReady, uint8_t clients, int32_t batteryPercent) {
+void UIDisplay::drawHeader(bool wifiReady, uint8_t clients, int32_t batteryPercent, RtcManager& rtc) {
     _canvas.fillRect(0, 0, 240, 24, COLOR_PANEL);
     _canvas.drawFastHLine(0, 24, 240, COLOR_LINE);
 
@@ -58,6 +59,15 @@ void UIDisplay::drawHeader(bool wifiReady, uint8_t clients, int32_t batteryPerce
     _canvas.setTextDatum(middle_left);
     _canvas.setTextColor(COLOR_ACCENT);
     _canvas.drawString("MANDO IR", 8, 12);
+
+    const RtcManager::DateTime now = rtc.now();
+    if (now.valid) {
+        char timeText[8];
+        snprintf(timeText, sizeof(timeText), "%02u:%02u",
+                 static_cast<unsigned>(now.hour), static_cast<unsigned>(now.minute));
+        _canvas.setTextColor(COLOR_TEXT);
+        _canvas.drawString(timeText, 62, 12);
+    }
 
     // Indicador WiFi + clientes
     _canvas.fillCircle(104, 12, 3, wifiReady ? COLOR_OK : COLOR_BAD);
@@ -95,7 +105,7 @@ void UIDisplay::drawHeader(bool wifiReady, uint8_t clients, int32_t batteryPerce
     _canvas.drawString(batteryText, bx - 4, 12);
 }
 
-void UIDisplay::drawNetwork() {
+void UIDisplay::drawNetwork(size_t activeSchedules, bool rtcReady) {
     _canvas.setFont(&fonts::Font0);
     _canvas.setTextDatum(top_left);
     _canvas.setTextColor(COLOR_DIM);
@@ -110,7 +120,14 @@ void UIDisplay::drawNetwork() {
     _canvas.setTextColor(COLOR_DIM);
     _canvas.drawString(Config::AP_SSID, 10, 75);
     _canvas.setTextDatum(top_right);
-    _canvas.drawString("Abre el mando en el navegador", 232, 75);
+    if (rtcReady) {
+        char scheduleText[24];
+        snprintf(scheduleText, sizeof(scheduleText), "Horarios: %u",
+                 static_cast<unsigned>(activeSchedules));
+        _canvas.drawString(scheduleText, 232, 75);
+    } else {
+        _canvas.drawString("Abre el mando en el navegador", 232, 75);
+    }
 
     _canvas.drawFastHLine(8, 91, 224, COLOR_LINE);
 }
@@ -164,10 +181,11 @@ void UIDisplay::drawLastButton(const IRManager& ir) {
 // Vista SELECTOR (Fase 3)
 // ---------------------------------------------------------------------------
 
-void UIDisplay::renderSelector(size_t index, bool wifiReady, uint8_t clients, int32_t batteryPercent) {
+void UIDisplay::renderSelector(size_t index, RtcManager& rtc, bool wifiReady,
+                               uint8_t clients, int32_t batteryPercent) {
     _canvas.fillScreen(COLOR_BG);
 
-    drawHeader(wifiReady, clients, batteryPercent);
+    drawHeader(wifiReady, clients, batteryPercent, rtc);
 
     // Etiqueta del grupo y posición en el ciclo
     const bool isExit = (index == SELECTOR_EXIT_INDEX);

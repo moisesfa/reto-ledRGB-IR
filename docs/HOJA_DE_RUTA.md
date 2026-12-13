@@ -131,12 +131,14 @@ Objetivo: controlar la bombilla **sin el móvil**, usando la pantalla `135x240` 
 ---
 
 ## Fase 4: RTC y Ampliaciones (`02-mando-web-rgb`)
-Objetivo: automatización real y mejoras de usabilidad. Reordenada con el plan del reloj en tiempo real (`docs/FASE_4_PLAN_RTC.md`): primero la hora persistente (Unit RTC BM8563 en Grove PORT.A) y la programación horaria, que habilitan el resto.
+Objetivo: automatización real y mejoras de usabilidad. Reordenada con el plan del reloj en tiempo real (`docs/FASE_4_PLAN_RTC.md`): primero la hora persistente (RTC DS3234 "DeadOn" de SparkFun por SPI en el HAT2) y la programación horaria, que habilitan el resto.
 
-- [ ] **Paso 4.1 — RTC BM8563 (Unit RTC en Grove PORT.A)**
-  - Hora fiable que sobrevive a reinicios (pila CR1220 del Unit). Autodetección al arranque en el I2C externo (`SDA=G9, SCL=G10`, `0x51`); si hay RTC, `txpin grove/groveh` queda bloqueado (PORT.A compartido). Puesta en hora desde la web (hora del navegador) y por Serial. Hora en la cabecera LCD.
-- [ ] **Paso 4.2 — Programación horaria**
-  - Eventos `{hora, minuto, tecla}` (1–8) persistidos en NVS y ejecutados por el propio StickS3 vía `IRManager.sendButton()`. Editor en la web (sección "Horarios", oculta sin RTC) y comandos `sched` por Serial. Sin re-ejecutar eventos pasados tras un reinicio.
+- [x] **Paso 4.1 — RTC DS3234 (SparkFun DeadOn RTC por SPI en el HAT2)**
+  - Hora fiable que sobrevive a reinicios (pila CR1225 del DeadOn, no incluida). SPI remapeado en pines seguidos del HAT2 (`CLK=G5, MISO=G4, MOSI=G6, SS=G7`, alimentación a 3,3 V), adaptador HAT2→header de 7 pines. Detección por SRAM del DS3234 (bit OSF para hora perdida). Puesta en hora desde la web (hora del navegador) y por Serial. Hora en la cabecera LCD. **El Grove PORT.A queda libre** (`txpin grove` disponible). Plan: `docs/FASE_4_PLAN_RTC.md`.
+- [x] **Paso 4.2 — Programación horaria**
+  - Eventos `{hora, minuto, tecla, días}` (1–8) persistidos en NVS y ejecutados por el propio StickS3 vía `IRManager.sendButton()`. Editor web con selección semanal L–D (sección "Horarios", oculta sin RTC) y comandos `sched` por Serial. Sin re-ejecutar eventos pasados tras un reinicio; los horarios existentes se migran como diarios.
+- [x] Compilación y carga de los pasos 4.1–4.2: `pio run -d 02-mando-web-rgb -t upload` correcta. DS3234 detectado en hardware (`SRAM 0x5A/0xA5`) y hora web grande/centrada confirmada por el usuario.
+- [ ] Validación semanal pendiente: crear evento en días seleccionados y confirmar su envío IR; verificar persistencia NVS y conservación de hora tras corte de alimentación.
 - [ ] **Paso 4.3 — Escenas**: secuencias de varias teclas con retardo (p. ej. "cine" = encender + azul + brillo bajo); con RTC se pueden programar como el resto de eventos.
 - [ ] **Paso 4.4 — Renombrar teclas** y personalizar colores/iconos desde la web.
 - [ ] **Paso 4.5 — Inspector IR en la web** (opcional): ver en vivo los códigos capturados y su RAW. El inspector IR en pantalla de la Fase 3 quedó descartado.

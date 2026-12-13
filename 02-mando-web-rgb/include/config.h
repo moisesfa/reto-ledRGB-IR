@@ -52,4 +52,12 @@ constexpr uint16_t HTTP_TIMEOUT_MS = 3000;
 constexpr uint32_t SELECTOR_HOLD_ADVANCE_MS  = 600; // Retención inicial antes del auto-avance
 constexpr uint32_t SELECTOR_ADVANCE_EVERY_MS = 300; // Intervalo del auto-avance
 
+// --- RTC DS3234 en el HAT2 (SPI remapeado) ---
+constexpr int RTC_SPI_SCK  = 5; // G5
+constexpr int RTC_SPI_MISO = 4; // G4
+constexpr int RTC_SPI_MOSI = 6; // G6
+constexpr int RTC_SPI_CS   = 7; // G7
+constexpr uint32_t RTC_SPI_HZ = 1000000; // Muy por debajo del máximo del DS3234
+constexpr uint8_t SCHEDULE_MAX = 8;
+
 } // namespace Config

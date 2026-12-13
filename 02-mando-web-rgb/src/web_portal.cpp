@@ -37,8 +37,10 @@ void sendJson(WebServer& server, int code, const String& body) {
 
 } // namespace
 
-bool WebPortal::begin(IRManager& ir) {
+bool WebPortal::begin(IRManager& ir, RtcManager& rtc, ScheduleManager& schedule) {
     _ir         = &ir;
+    _rtc        = &rtc;
+    _schedule   = &schedule;
     _bootMillis = millis();
 
     WiFi.mode(WIFI_AP);
@@ -63,6 +65,11 @@ bool WebPortal::begin(IRManager& ir) {
     _server.on("/api/send", HTTP_POST, [this]() { handleSend(); });
     _server.on("/api/send", HTTP_GET, [this]() { handleSend(); }); // Cómodo para probar con curl
     _server.on("/api/status", HTTP_GET, [this]() { handleStatus(); });
+    _server.on("/api/rtc", HTTP_GET, [this]() { handleRtc(); });
+    _server.on("/api/rtc", HTTP_POST, [this]() { handleRtc(); });
+    _server.on("/api/schedule", HTTP_GET, [this]() { handleSchedule(); });
+    _server.on("/api/schedule", HTTP_POST, [this]() { handleSchedule(); });
+    _server.on("/api/schedule", HTTP_DELETE, [this]() { handleSchedule(); });
 
     for (const char* route : CAPTIVE_PROBES) {
         _server.on(route, HTTP_GET, [this]() { handleCaptiveProbe(); });
@@ -198,14 +205,14 @@ String WebPortal::statusJson() const {
     const uint32_t clients       = WiFi.softAPgetStationNum();
 
     String json;
-    json.reserve(420);
+    json.reserve(620);
     char buf[260];
 
     snprintf(buf, sizeof(buf),
              "{\"ok\":true,\"ssid\":\"%s\",\"ip\":\"%s\",\"clients\":%lu,"
              "\"batteryPercent\":%ld,\"batteryMv\":%ld,\"uptime\":%lu,"
              "\"heap\":%lu,\"txReady\":%s,\"sendCount\":%lu,"
-             "\"duty\":%.0f,\"repeats\":%u,\"txpin\":%d,",
+              "\"duty\":%.0f,\"repeats\":%u,\"txpin\":%d,",
              Config::AP_SSID,
              WiFi.softAPIP().toString().c_str(),
              static_cast<unsigned long>(clients),
@@ -218,6 +225,32 @@ String WebPortal::statusJson() const {
              static_cast<double>(_ir->carrierDuty() * 100.0f),
              static_cast<unsigned>(_ir->repeatCount()),
              _ir->txPin());
+    json += buf;
+
+    const RtcManager::DateTime rtcNow = _rtc->now();
+    snprintf(buf, sizeof(buf),
+             "\"rtc\":{\"ready\":%s,\"valid\":%s,\"epoch\":%lu,\"hour\":%u,\"minute\":%u},"
+             "\"sched\":{\"count\":%u,\"active\":%u",
+             _rtc->ready() ? "true" : "false",
+             rtcNow.valid ? "true" : "false",
+             static_cast<unsigned long>(rtcNow.epoch),
+             static_cast<unsigned>(rtcNow.hour),
+             static_cast<unsigned>(rtcNow.minute),
+             static_cast<unsigned>(_schedule->count()),
+             static_cast<unsigned>(_schedule->activeCount()));
+    json += buf;
+    ScheduleManager::Entry nextEntry;
+    uint8_t nextSlot = 0;
+    uint16_t minutesUntil = 0;
+    if (_schedule->nextEvent(nextEntry, nextSlot, minutesUntil)) {
+        const IRButton* nextButton = findButtonById(nextEntry.buttonId);
+        snprintf(buf, sizeof(buf), ",\"next\":{\"id\":%u,\"hour\":%u,\"minute\":%u,\"daysMask\":%u,\"name\":\"%s\"}},",
+                 static_cast<unsigned>(nextSlot), static_cast<unsigned>(nextEntry.hour),
+                 static_cast<unsigned>(nextEntry.minute), static_cast<unsigned>(nextEntry.daysMask),
+                 nextButton ? nextButton->name : "?");
+    } else {
+        snprintf(buf, sizeof(buf), ",\"next\":null},");
+    }
     json += buf;
 
     if (st.lastButtonId != 0) {
@@ -236,4 +269,147 @@ String WebPortal::statusJson() const {
     json += buf;
 
     return json;
+}
+
+void WebPortal::handleRtc() {
+    _requestCount++;
+    if (_server.method() == HTTP_POST) {
+        if (!_rtc->ready()) {
+            sendJson(_server, 503, F("{\"ok\":false,\"error\":\"RTC no detectado\"}"));
+            return;
+        }
+        if (!_server.hasArg("epoch")) {
+            sendJson(_server, 400, F("{\"ok\":false,\"error\":\"Falta epoch en segundos\"}"));
+            return;
+        }
+        const uint32_t epoch = static_cast<uint32_t>(_server.arg("epoch").toInt());
+        const bool ok = _rtc->setFromEpoch(epoch);
+        const RtcManager::DateTime now = _rtc->now();
+        String json = String("{\"ok\":") + (ok ? "true" : "false") +
+                      ",\"valid\":" + (now.valid ? "true" : "false") +
+                      ",\"epoch\":" + String(static_cast<unsigned long>(now.epoch)) + "}";
+        sendJson(_server, ok ? 200 : 400, json);
+        if (ok) Serial.println("[RTC] Hora local sincronizada desde navegador");
+        return;
+    }
+
+    const RtcManager::DateTime now = _rtc->now();
+    char json[128];
+    snprintf(json, sizeof(json),
+             "{\"ready\":%s,\"valid\":%s,\"year\":%u,\"month\":%u,\"day\":%u,"
+             "\"hour\":%u,\"minute\":%u,\"second\":%u,\"epoch\":%lu}",
+             _rtc->ready() ? "true" : "false", now.valid ? "true" : "false",
+             static_cast<unsigned>(now.year), static_cast<unsigned>(now.month),
+             static_cast<unsigned>(now.day), static_cast<unsigned>(now.hour),
+             static_cast<unsigned>(now.minute), static_cast<unsigned>(now.second),
+             static_cast<unsigned long>(now.epoch));
+    sendJson(_server, 200, json);
+}
+
+String WebPortal::scheduleJson() const {
+    String json;
+    json.reserve(500);
+    const RtcManager::DateTime now = _rtc->now();
+    json = String("{\"rtcReady\":") + (_rtc->ready() ? "true" : "false") +
+           ",\"rtcValid\":" + (now.valid ? "true" : "false") +
+           ",\"entries\":[";
+    bool first = true;
+    for (uint8_t i = 0; i < Config::SCHEDULE_MAX; ++i) {
+        const ScheduleManager::Entry& e = _schedule->entry(i);
+        if (!e.used) continue;
+        const IRButton* button = findButtonById(e.buttonId);
+        char item[150];
+        snprintf(item, sizeof(item),
+                 "%s{\"id\":%u,\"enabled\":%s,\"hour\":%u,\"minute\":%u,"
+                 "\"buttonId\":%u,\"daysMask\":%u,\"name\":\"%s\"}",
+                 first ? "" : ",", static_cast<unsigned>(i + 1),
+                 e.enabled ? "true" : "false", static_cast<unsigned>(e.hour),
+                 static_cast<unsigned>(e.minute), static_cast<unsigned>(e.buttonId),
+                 static_cast<unsigned>(e.daysMask),
+                 button ? button->name : "?");
+        json += item;
+        first = false;
+    }
+    json += F("],\"next\":");
+    ScheduleManager::Entry next;
+    uint8_t slot = 0;
+    uint16_t delta = 0;
+    if (_schedule->nextEvent(next, slot, delta)) {
+        const IRButton* button = findButtonById(next.buttonId);
+        char item[128];
+        snprintf(item, sizeof(item),
+                 "{\"id\":%u,\"hour\":%u,\"minute\":%u,\"buttonId\":%u,\"daysMask\":%u,"
+                 "\"name\":\"%s\",\"inMinutes\":%u}",
+                 static_cast<unsigned>(slot), static_cast<unsigned>(next.hour),
+                 static_cast<unsigned>(next.minute), static_cast<unsigned>(next.buttonId),
+                 static_cast<unsigned>(next.daysMask), button ? button->name : "?",
+                 static_cast<unsigned>(delta));
+        json += item;
+    } else {
+        json += F("null");
+    }
+    json += F("}");
+    return json;
+}
+
+void WebPortal::handleSchedule() {
+    _requestCount++;
+    if (!_rtc->ready()) {
+        sendJson(_server, 503, F("{\"ok\":false,\"error\":\"RTC no detectado\"}"));
+        return;
+    }
+    if (_server.method() == HTTP_GET) {
+        sendJson(_server, 200, scheduleJson());
+        return;
+    }
+    if (_server.method() == HTTP_DELETE) {
+        const int id = _server.arg("id").toInt();
+        const bool ok = id >= 1 && id <= Config::SCHEDULE_MAX &&
+                        _schedule->remove(static_cast<uint8_t>(id));
+        sendJson(_server, ok ? 200 : 404,
+                 ok ? F("{\"ok\":true}") : F("{\"ok\":false,\"error\":\"Horario no encontrado\"}"));
+        return;
+    }
+
+    if (_server.hasArg("enabled") && _server.hasArg("id") &&
+        !_server.hasArg("hour") && !_server.hasArg("minute")) {
+        const int id = _server.arg("id").toInt();
+        const bool enabled = _server.arg("enabled") == "true" || _server.arg("enabled") == "1";
+        const bool ok = id >= 1 && id <= Config::SCHEDULE_MAX &&
+                        _schedule->toggle(static_cast<uint8_t>(id), enabled);
+        sendJson(_server, ok ? 200 : 404,
+                 ok ? F("{\"ok\":true}") : F("{\"ok\":false,\"error\":\"Horario no encontrado\"}"));
+        return;
+    }
+
+    if (!_server.hasArg("hour") || !_server.hasArg("minute") || !_server.hasArg("buttonId")) {
+        sendJson(_server, 400, F("{\"ok\":false,\"error\":\"Se requieren hour, minute y buttonId\"}"));
+        return;
+    }
+    int id = _server.hasArg("id") ? _server.arg("id").toInt() : 0;
+    if (id == 0) {
+        for (uint8_t i = 0; i < Config::SCHEDULE_MAX; ++i) {
+            if (!_schedule->entry(i).used) { id = i + 1; break; }
+        }
+    }
+    const int hour = _server.arg("hour").toInt();
+    const int minute = _server.arg("minute").toInt();
+    const int buttonId = _server.arg("buttonId").toInt();
+    const int daysMask = _server.hasArg("daysMask")
+        ? _server.arg("daysMask").toInt()
+        : ((id >= 1 && id <= Config::SCHEDULE_MAX && _schedule->entry(id - 1).used)
+               ? _schedule->entry(id - 1).daysMask
+               : 0x7F);
+    const bool enabled = !_server.hasArg("enabled") ||
+                        _server.arg("enabled") == "true" || _server.arg("enabled") == "1";
+    const bool ok = id >= 1 && id <= Config::SCHEDULE_MAX &&
+                    hour >= 0 && hour <= 23 && minute >= 0 && minute <= 59 &&
+                    buttonId >= 1 && buttonId <= IR_BUTTON_COUNT &&
+                    daysMask >= 1 && daysMask <= 0x7F &&
+                    _schedule->save(static_cast<uint8_t>(id), static_cast<uint8_t>(hour),
+                                    static_cast<uint8_t>(minute), static_cast<uint8_t>(buttonId),
+                                    static_cast<uint8_t>(daysMask), enabled);
+    sendJson(_server, ok ? 200 : 400,
+             ok ? String("{\"ok\":true,\"id\":") + String(id) + "}" :
+                  String("{\"ok\":false,\"error\":\"Datos no válidos o límite de 8 horarios\"}"));
 }

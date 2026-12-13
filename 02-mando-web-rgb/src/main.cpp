@@ -6,6 +6,8 @@
 #include "config.h"
 #include "ir_manager.h"
 #include "local_control.h"
+#include "rtc_manager.h"
+#include "schedule_manager.h"
 #include "ui_display.h"
 #include "web_portal.h"
 
@@ -15,6 +17,8 @@ UIDisplay display;
 NecReceiver loopbackRx;
 bool loopbackRxReady = false;
 LocalControl localControl;
+RtcManager rtcManager;
+ScheduleManager scheduleManager;
 
 uint32_t lastUiRender = 0;
 uint32_t lastHeartbeat = 0;
@@ -122,7 +126,96 @@ void handleSerialCommand(String line) {
     }
 
     if (line.equalsIgnoreCase("help")) {
-        Serial.println("[CMD] send N | status | statusjson | buttons | duty 10..85 | repeats 0..8 | txpin int|grove|groveh | loopback | listen [s] | ledtest | help");
+        Serial.println("[CMD] send N | status | statusjson | buttons | duty 10..85 | repeats 0..8 | txpin int|grove|groveh | rtc [set HH:MM[:SS]] | sched list|add HH:MM N [diasMask]|del N|clear|on|off N | loopback | listen [s] | ledtest | help");
+        return;
+    }
+
+    if (line.equalsIgnoreCase("rtc")) {
+        const RtcManager::DateTime now = rtcManager.now();
+        if (!rtcManager.ready()) Serial.println("[RTC] DS3234 no detectado");
+        else if (!now.valid) Serial.println("[RTC] Hora no válida (OSF o fecha incorrecta); usa rtc set HH:MM[:SS] o sincroniza desde la web");
+        else Serial.printf("[RTC] %04u-%02u-%02u %02u:%02u:%02u (hora local)\n",
+                           static_cast<unsigned>(now.year), static_cast<unsigned>(now.month),
+                           static_cast<unsigned>(now.day), static_cast<unsigned>(now.hour),
+                           static_cast<unsigned>(now.minute), static_cast<unsigned>(now.second));
+        return;
+    }
+
+    if (line.startsWith("rtc set ")) {
+        int hour = -1, minute = -1, second = 0;
+        const int fields = sscanf(line.c_str() + 8, "%d:%d:%d", &hour, &minute, &second);
+        if (fields < 2 || hour < 0 || hour > 23 || minute < 0 || minute > 59 ||
+            second < 0 || second > 59 || !rtcManager.ready()) {
+            Serial.println("[RTC] Uso: rtc set HH:MM[:SS] (requiere DS3234 conectado)");
+            return;
+        }
+        RtcManager::DateTime now = rtcManager.now();
+        const uint16_t year = now.valid ? now.year : 2000;
+        const uint8_t month = now.valid ? now.month : 1;
+        const uint8_t day = now.valid ? now.day : 1;
+        const bool ok = rtcManager.set(year, month, day, hour, minute, second);
+        Serial.printf("[RTC] Hora %02d:%02d:%02d -> %s%s\n", hour, minute, second,
+                      ok ? "OK" : "ERROR",
+                      now.valid ? "" : " (fecha inicializada a 2000-01-01; sincroniza desde la web para corregirla)");
+        return;
+    }
+
+    if (line.equalsIgnoreCase("sched list")) {
+        for (uint8_t i = 0; i < Config::SCHEDULE_MAX; ++i) {
+            const ScheduleManager::Entry& e = scheduleManager.entry(i);
+            if (!e.used) continue;
+            const IRButton* button = findButtonById(e.buttonId);
+            Serial.printf("[SCHED] %u %s %02u:%02u dias=0x%02X tecla=%u %s\n",
+                          static_cast<unsigned>(i + 1), e.enabled ? "ON" : "OFF",
+                          static_cast<unsigned>(e.hour), static_cast<unsigned>(e.minute),
+                          static_cast<unsigned>(e.daysMask),
+                          static_cast<unsigned>(e.buttonId), button ? button->name : "?");
+        }
+        if (scheduleManager.count() == 0) Serial.println("[SCHED] Sin horarios");
+        return;
+    }
+
+    if (line.startsWith("sched add ")) {
+        int hour = -1, minute = -1, id = -1, daysMask = 0x7F;
+        const int fields = sscanf(line.c_str() + 10, "%d:%d %d %d",
+                                  &hour, &minute, &id, &daysMask);
+        if (fields < 3 || hour < 0 || hour > 23 || minute < 0 || minute > 59 ||
+            id < 1 || id > 21 || daysMask < 1 || daysMask > 0x7F) {
+            Serial.println("[SCHED] Uso: sched add HH:MM N [diasMask 1..127]; bits 0..6 = L..D");
+            return;
+        }
+        uint8_t slot = 0;
+        for (uint8_t i = 0; i < Config::SCHEDULE_MAX; ++i) {
+            if (!scheduleManager.entry(i).used) { slot = i + 1; break; }
+        }
+        if (slot == 0) {
+            Serial.println("[SCHED] Límite alcanzado (8). Libera uno con sched del N");
+            return;
+        }
+        const bool ok = scheduleManager.save(slot, hour, minute, id,
+                                             static_cast<uint8_t>(daysMask), true);
+        Serial.printf("[SCHED] add slot=%u -> %s\n", static_cast<unsigned>(slot), ok ? "OK" : "ERROR");
+        return;
+    }
+
+    if (line.startsWith("sched del ")) {
+        const int slot = line.substring(10).toInt();
+        const bool ok = slot >= 1 && slot <= Config::SCHEDULE_MAX &&
+                        scheduleManager.remove(static_cast<uint8_t>(slot));
+        Serial.printf("[SCHED] del %d -> %s\n", slot, ok ? "OK" : "ERROR");
+        return;
+    }
+    if (line.equalsIgnoreCase("sched clear")) {
+        scheduleManager.clear();
+        Serial.println("[SCHED] Lista vaciada");
+        return;
+    }
+    if (line.startsWith("sched on ") || line.startsWith("sched off ")) {
+        const bool enabled = line.startsWith("sched on ");
+        const int slot = line.substring(enabled ? 9 : 10).toInt();
+        const bool ok = slot >= 1 && slot <= Config::SCHEDULE_MAX &&
+                        scheduleManager.toggle(static_cast<uint8_t>(slot), enabled);
+        Serial.printf("[SCHED] %s %d -> %s\n", enabled ? "on" : "off", slot, ok ? "OK" : "ERROR");
         return;
     }
 
@@ -233,7 +326,7 @@ void handleSerialCommand(String line) {
         return;
     }
 
-    Serial.println("[CMD] Comando no reconocido. Usa: send N | status | duty | repeats | txpin | loopback | listen [s] | ledtest | help");
+    Serial.println("[CMD] Comando no reconocido. Usa help para ver los comandos.");
 }
 
 void pollSerialConsole() {
@@ -251,13 +344,14 @@ void pollSerialConsole() {
 void printBanner() {
     Serial.println();
     Serial.println("================================================================");
-    Serial.println("  M5StickS3 (ESP32-S3) - 02 Mando Web IR RGB (Fases 2-3)");
+    Serial.println("  M5StickS3 (ESP32-S3) - 02 Mando Web IR RGB (Fases 2-4)");
     Serial.println("  21 teclas NEC verificadas | Emisor RMT TX en GPIO 46 @ 38 kHz");
     Serial.println("================================================================");
     Serial.printf("  WiFi: %s  ->  http://%s\n", Config::AP_SSID, Config::AP_IP);
     Serial.println("  API:  GET /api/buttons · POST /api/send?id=N · GET /api/status");
+    Serial.println("        GET/POST /api/rtc · GET/POST/DELETE /api/schedule");
     Serial.println("  Botones: BtnA=On/Off · BtnB=Selector (control local, Fase 3)");
-    Serial.println("  Consola: send N | status | duty | repeats | txpin | loopback | listen | ledtest | help");
+    Serial.println("  Consola: send N | rtc | rtc set HH:MM[:SS] | sched list/add/del/on/off/clear | help");
     Serial.println("  Apunta el StickS3 hacia la bombilla RGB.");
     Serial.println("================================================================");
     Serial.println();
@@ -287,6 +381,7 @@ void setup() {
     printBanner();
 
     display.begin();
+    rtcManager.begin();
 
     // Fase 3: control local con BtnA/BtnB (toggle y selector en pantalla)
     localControl.begin();
@@ -295,13 +390,15 @@ void setup() {
         Serial.println("[ERROR] El mando no podra emitir IR (RMT TX no disponible).");
     }
 
-    if (!webPortal.begin(irManager)) {
+    scheduleManager.begin(rtcManager, irManager);
+
+    if (!webPortal.begin(irManager, rtcManager, scheduleManager)) {
         Serial.println("[ERROR] No se pudo iniciar el portal web SoftAP.");
     }
 
     lastUiRender = millis();
-    display.render(irManager, webPortal.wifiReady(), webPortal.clientCount(),
-                   M5.Power.getBatteryLevel());
+    display.render(irManager, rtcManager, scheduleManager.activeCount(),
+                   webPortal.wifiReady(), webPortal.clientCount(), M5.Power.getBatteryLevel());
 }
 
 void loop() {
@@ -315,6 +412,8 @@ void loop() {
         lastUiRender = 0;
     }
 
+    scheduleManager.update();
+
     // Atiende DNS (portal cautivo) y peticiones HTTP del mando web
     webPortal.loop();
 
@@ -327,10 +426,10 @@ void loop() {
     // Refresco desacoplado de la pantalla LCD (vista según LocalControl)
     if (millis() - lastUiRender >= Config::UI_REFRESH_MS) {
         if (localControl.view() == LocalControl::View::SELECTOR) {
-            display.renderSelector(localControl.selectedIndex(), webPortal.wifiReady(),
+            display.renderSelector(localControl.selectedIndex(), rtcManager, webPortal.wifiReady(),
                                    clients, M5.Power.getBatteryLevel());
         } else {
-            display.render(irManager, webPortal.wifiReady(), clients,
+            display.render(irManager, rtcManager, scheduleManager.activeCount(), webPortal.wifiReady(), clients,
                            M5.Power.getBatteryLevel());
         }
         lastUiRender = millis();
